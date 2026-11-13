@@ -1,0 +1,15 @@
+config.toml
+service-account*.json
+state.json
+state.lock
+state.tmp
+logs/
+cache/
+.venv/
+__pycache__/
+.pytest_cache/
+build/
+dist/
+*.spec
+config.tmp
+release/

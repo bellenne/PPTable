@@ -1,0 +1,62 @@
+# Скопируйте в config.toml и заполните ключи. config.toml и service-account.json не передавайте третьим лицам.
+
+[google]
+spreadsheet_id = ""                # ID из ссылки на таблицу: docs.google.com/spreadsheets/d/<ID>/edit
+# JSON-ключ сервисного аккаунта Google; таблицу нужно расшарить на его email (редактор)
+credentials_file = "service-account.json"
+
+[wb]
+enabled = true
+token = ""                         # токен WB: «Маркетплейс» и «Контент» (чтение) — из «Контента» берётся предмет товара
+client_name = "WB FBS КАСТОМ КРАФТ"
+lookback_days = 3                  # за сколько дней смотреть сборочные задания
+statuses = ["new", "confirm"]      # «новые» и «на сборке»; отменённые/отгруженные не берём
+
+[ozon]
+enabled = true
+client_id = ""
+api_key = ""
+client_name = "OZON FBS SEBRELLE"
+statuses = ["awaiting_packaging"]  # «Ожидают сборки»
+# После копирования макетов по всем позициям — автоматически «Собрать» (-> «Ожидают отгрузки»).
+# Нужен API-ключ Ozon с правом на изменение FBS-отправлений.
+auto_ship = false
+
+[rules]
+# Какие категории считать обоями. Список категорий ваших товаров: python -m pptable check
+wb_categories = ["Фотообои"]       # предмет карточки WB
+ozon_categories = ["Фотообои"]     # тип товара Ozon
+product_type = "Обои"              # «Вид товара»
+material = "Песок"
+position_comment = "М"             # миниатюра обязательна
+direction = "Маркетплейсы"
+urgent = true                      # «Ускоренный»
+source_mark_column = "S"           # в «Заказах» ставить пометку; "" — не ставить
+source_mark_value = "авто"
+
+[files]
+library_root = '\\192.168.2.99\макеты на печать\WB_FBS\ОБОИ (НОВЫЕ МАКЕТЫ)'
+dest_root = '\\192.168.2.99\макеты на печать\ПЕСОК'
+date_folder_format = "%d.%m"       # подпапка дня, как сейчас: ПЕСОК\11.11
+copy_miniature = true              # миниатюра копируется как «<заказ> поз N.jpg»
+mark_ready_for_rip = true          # после копирования: «Готов к RIP» + дата готовности макета
+retry_hours = 24                   # сколько ждать появления макета в библиотеке
+
+[run]
+dry_run = true                     # пока true — только лог, без записи и копирования
+state_file = "state.json"
+log_file = "logs/pptable.log"
+cache_dir = "cache"
+formula_buffer_rows = 1000         # на сколько строк вперёд протягивать формулы, когда они кончаются
+
+[notify]
+# Куда слать «когда что-то случилось». Можно включить один канал или оба. Проверка: python -m pptable notify-test
+# VK: ключ доступа сообщества с правом «Сообщения сообщества»
+# (сообщество -> Управление -> Работа с API -> Ключи доступа -> Создать ключ).
+vk_token = ""
+# Получатели: ссылка/короткое имя страницы ("https://vk.ru/имя", "имя") или peer_id беседы.
+# Каждый получатель должен один раз написать сообществу. Номера бесед: python -m pptable vk-peers
+vk_peers = []
+# Google Chat (только Google Workspace): пространство -> «Приложения и интеграции» -> «Вебхуки».
+chat_webhook = ""
+repeat_hours = 1                   # одну и ту же ошибку повторять не чаще, чем раз в N часов

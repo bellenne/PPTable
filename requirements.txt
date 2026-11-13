@@ -1,0 +1,4 @@
+google-api-python-client>=2.100
+google-auth>=2.20
+requests>=2.31
+pytest>=8
