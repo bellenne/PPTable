@@ -94,19 +94,25 @@ def test_ozon_quantities_expand_per_piece(tmp_path):
     o = Order("ozon", "0202182753-0141-5", "OZON FBS SEBRELLE",
               [OrderItem("ZN-03_200x270", "Фотообои флизелиновые", 2, category="Фотообои"),
                OrderItem("BR-PR-06_300x270", "Обои", 1, category="Фотообои")])
+    st = imp.state
     imp.run([o])
+    # 2 шт. одного артикула — две отдельные позиции, у каждой своя строка «Макетов» и свой файл
     assert [(fs.val(S, "G", r), fs.val(S, "K", r)) for r in (5, 6, 7)] == [
-        (1, "ZN-03_200x270"), (1, "ZN-03_200x270"), (2, "BR-PR-06_300x270")]
-    assert fs.val(M, "C", 3) == "0202182753-0141-5-1" and fs.val(M, "C", 4) == "0202182753-0141-5-2"
-    assert fs.val(M, "C", 5) is None
+        (1, "ZN-03_200x270"), (2, "ZN-03_200x270"), (3, "BR-PR-06_300x270")]
+    assert [fs.val(M, "C", r) for r in (3, 4, 5, 6)] == [
+        "0202182753-0141-5-1", "0202182753-0141-5-2", "0202182753-0141-5-3", None]
+    assert [(j["pos"], j["article"]) for j in st.jobs] == [
+        (1, "ZN-03_200x270"), (2, "ZN-03_200x270"), (3, "BR-PR-06_300x270")]
+    # автосборка Ozon ждёт все три позиции
+    assert st.ship["0202182753-0141-5"]["positions"] == 3
 
 
-def test_non_wallpaper_order_is_skipped_entirely(tmp_path):
+def test_order_with_unsupported_item_is_skipped_entirely(tmp_path):
     fs = make_sheet()
     imp = Importer(fs, make_cfg(tmp_path), State(tmp_path / "s.json"), today=TODAY)
     mixed = Order("ozon", "1-1-1", "OZON FBS SEBRELLE",
                   [OrderItem("ZN-03_200x270", "Фотообои", 1, category="Фотообои"),
-                   OrderItem("КРТ-10_70x110", "Модульная картина", 1, category="Картины")])
+                   OrderItem("FT-10_50x70", "Футболка", 1, category="Футболки")])
     no_category = wb(777, cat="")
     # название «обои», но категория другая — не берём
     sticker = wb(778, cat="Наклейки интерьерные")
@@ -117,7 +123,7 @@ def test_non_wallpaper_order_is_skipped_entirely(tmp_path):
 def test_category_match_is_case_insensitive_and_per_marketplace(tmp_path):
     fs = make_sheet()
     cfg = make_cfg(tmp_path)
-    cfg.rules.ozon_categories = ["Обои флизелиновые"]
+    cfg.type("wallpaper").ozon_categories = ["Обои флизелиновые"]
     imp = Importer(fs, cfg, State(tmp_path / "s.json"), today=TODAY)
     oz_ok = Order("ozon", "5-5-5", "OZON FBS SEBRELLE", [OrderItem("ZN-03_200x270", "x", 1, category="обои ФЛИЗЕЛИНОВЫЕ")])
     oz_bad = Order("ozon", "6-6-6", "OZON FBS SEBRELLE", [OrderItem("ZN-03_200x270", "x", 1, category="Фотообои")])
@@ -252,3 +258,82 @@ def test_filename_sanitized(tmp_path):
     from pptable.library import safe_filename
     assert safe_filename('a/b:c*d?"e<f>g|h. ') == "a_b_c_d__e_f_g_h"
     assert Path(safe_filename("x" * 300)).name == "x" * 180
+
+
+# ---------- типы товаров: обои, фотосетка, картины ----------
+def test_mixed_order_gets_per_type_values(tmp_path):
+    fs = make_sheet()
+    st = State(tmp_path / "s.json")
+    imp = Importer(fs, make_cfg(tmp_path), st, today=TODAY)
+    o = Order("wb", 42, "WB FBS КАСТОМ КРАФТ", [
+        OrderItem("FFO-093_400x270", "Фотообои", 1, category="Фотообои"),
+        OrderItem("FF-12_300x250", "Фотосетка", 1, category="Фотосетки для декора"),
+        OrderItem("КРТ-10_70x110", "Картина", 1, category="Картины")])
+    plan = imp.run([o])
+    assert [o.number for o in plan.orders] == [42]
+    rows = [(fs.val(S, "L", r), fs.val(S, "M", r), fs.val(S, "J", r)) for r in (5, 6, 7)]
+    assert rows == [("Обои", "Песок", "М"), ("Фотосетка", "Баннерная Сетка", None),
+                    ("3D Модульные картины", "Баннер литой", None)]
+    # размер макета пишем только для картин: 70x110 + 13 см
+    assert [(fs.val(M, "E", r), fs.val(M, "F", r)) for r in (3, 4, 5)] == [(None, None), (None, None), (83, 123)]
+    assert [j["type"] for j in st.jobs] == ["wallpaper", "mesh", "painting"]
+
+
+def test_article_format_decides_type(tmp_path):
+    fs = make_sheet()
+    imp = Importer(fs, make_cfg(tmp_path), State(tmp_path / "s.json"), today=TODAY)
+    # категория картины, но артикул не КРТ- (картины, которые сервис не ведёт)
+    other = Order("wb", 50, "WB FBS КАСТОМ КРАФТ", [OrderItem("PIC-1_70x110", "x", 1, category="Картины")])
+    mesh = Order("ozon", "7-7-7", "OZON FBS SEBRELLE", [OrderItem("ff-3_200x150", "x", 1, category="фотосетка")])
+    assert [o.number for o in imp.run([other, mesh]).orders] == ["7-7-7"]
+
+
+def test_disabled_type_is_not_taken(tmp_path):
+    fs = make_sheet()
+    cfg = make_cfg(tmp_path)
+    cfg.type("mesh").enabled = False
+    imp = Importer(fs, cfg, State(tmp_path / "s.json"), today=TODAY)
+    mesh = Order("wb", 51, "WB FBS КАСТОМ КРАФТ", [OrderItem("FF-3_200x150", "x", 1, category="Фотосетки для декора")])
+    assert imp.run([mesh]).orders == []
+
+
+def test_copy_goes_to_type_library_and_folder(tmp_path):
+    fs = make_sheet()
+    cfg = make_cfg(tmp_path)
+    paint = cfg.type("painting")
+    paint.library_roots, paint.dest_root = [str(tmp_path / "wbfbs")], str(tmp_path / "banner")
+    nested = tmp_path / "wbfbs" / "КАРТИНЫ" / "70x110"
+    nested.mkdir(parents=True)
+    (nested / "КРТ-10_70x110.jpg").write_bytes(b"PAINT")
+    (nested / "миниатюра КРТ-10_70x110.jpg").write_bytes(b"MINI")
+    st = State(tmp_path / "s.json")
+    Importer(fs, cfg, st, today=TODAY).run([
+        Order("wb", 60, "WB FBS КАСТОМ КРАФТ", [OrderItem("FFO-093_400x270", "x", 1, category="Фотообои"),
+                                               OrderItem("КРТ-10_70x110", "x", 1, category="Картины")])])
+    fs.set(M, "H", 3, "обои")
+    fs.set(M, "H", 4, "картина")
+    libs = {"wallpaper": make_library(tmp_path), "mesh": Library([]),
+            "painting": Library(paint.library_roots, recursive=True)}
+    Copier(fs, cfg, st, libs, today=TODAY).run()
+    assert (tmp_path / "dest" / "11.11" / "обои.jpg").read_bytes() == b"MAIN"
+    # миниатюра картинам не нужна
+    assert [p.name for p in (tmp_path / "banner" / "11.11").iterdir()] == ["картина.jpg"]
+    assert st.jobs == []
+
+
+def test_recursive_library_finds_folders_and_files_and_refreshes_cache(tmp_path):
+    root = tmp_path / "wbfbs"
+    (root / "СЕТКА" / "2024" / "FF-1_300x250").mkdir(parents=True)
+    (root / "СЕТКА" / "2024" / "FF-1_300x250" / "FF-1_300x250.tif").write_bytes(b"1")
+    (root / "СЕТКА" / "FF-2_200x150.jpg").write_bytes(b"2")
+    (root / "СЕТКА" / "qr FF-3_200x150.jpg").write_bytes(b"qr")
+    cache = tmp_path / "cache" / "lib.json"
+    lib = Library([root], recursive=True, cache_file=cache)
+    assert lib.find("FF-1_300x250").main.name == "FF-1_300x250.tif"
+    assert lib.find("FF-2_200x150").main.name == "FF-2_200x150.jpg"
+    assert lib.find("FF-3_200x150") is None           # служебные файлы (qr, миниатюра) — не макет
+    assert cache.exists()
+    # следующий запуск читает кеш; макет, положенный после, находится пересборкой
+    (root / "FF-4_200x150.jpg").write_bytes(b"4")
+    lib = Library([root], recursive=True, cache_file=cache)
+    assert lib.find("FF-4_200x150").main.name == "FF-4_200x150.jpg"

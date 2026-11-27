@@ -68,6 +68,8 @@ MAKETY = SheetLayout(
     input_cols=("C", "G", "J", "K"),
     headers={
         "C": "ID товара",
+        "E": "Ширина (макета)",
+        "F": "Высота (макета)",
         "H": "Название макета",
         "K": "Дата готовности макета",
         "N": "Отклонен",
@@ -81,6 +83,7 @@ ORD_NUMBER, ORD_DATE, ORD_URGENT, ORD_CLIENT, ORD_DIRECTION = "B", "C", "F", "H"
 ITM_ORDER, ITM_POS, ITM_COMMENT, ITM_ARTICLE, ITM_TYPE = "F", "G", "J", "K", "L"
 ITM_MATERIAL, ITM_WIDTH, ITM_HEIGHT, ITM_LAYOUTS, ITM_PRICE = "M", "N", "O", "P", "AN"
 MK_ID, MK_NAME, MK_DATE, MK_REJECTED, MK_READY = "C", "H", "K", "N", "O"
+MK_WIDTH, MK_HEIGHT = "E", "F"
 
 
 def col_to_idx(col: str) -> int:

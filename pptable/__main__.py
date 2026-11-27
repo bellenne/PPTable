@@ -96,6 +96,40 @@ def report_categories(name: str, counts, chosen: list[str], log) -> None:
         log.warning("%s: в настройках указаны категории, которых нет среди товаров: %s", name, sorted(missing))
 
 
+def make_libraries(cfg) -> dict[str, Library]:
+    """Своя библиотека макетов на каждый тип товара. Рекурсивный поиск кешируется в cache_dir."""
+    return {t.key: Library(t.library_roots, recursive=t.library_recursive,
+                           cache_file=cfg.cache_dir / f"library_{t.key}.json" if t.library_recursive else None)
+            for t in cfg.types}
+
+
+def check_files(cfg, libraries: dict[str, Library], log) -> bool:
+    ok = True
+    for t in cfg.types:
+        if not t.enabled:
+            log.info("%s: выключен", t.title)
+            continue
+        for root in t.library_roots:
+            try:
+                accessible = Path(root).is_dir()
+            except OSError:
+                accessible = False
+            ok &= accessible
+            log.log(logging.INFO if accessible else logging.ERROR, "%s: библиотека макетов %s: %s",
+                    t.title, root, "доступна" if accessible else "НЕ ДОСТУПНА")
+        if not t.library_roots:
+            ok = False
+            log.error("%s: не указана библиотека макетов (library_roots)", t.title)
+        try:
+            dest_ok = bool(t.dest_root) and Path(t.dest_root).is_dir()
+        except OSError:
+            dest_ok = False
+        ok &= dest_ok
+        log.log(logging.INFO if dest_ok else logging.ERROR, "%s: папка печати %s: %s", t.title,
+                t.dest_root or "(не указана)", "доступна" if dest_ok else "НЕ ДОСТУПНА")
+    return ok
+
+
 def main(argv=None) -> int:
     from .setup_wizard import app_dir, interactive
     ap = argparse.ArgumentParser(prog="pptable")
@@ -145,7 +179,7 @@ def main(argv=None) -> int:
     from .sheets import GoogleSheets
     gw = GoogleSheets(cfg.credentials_file, cfg.spreadsheet_id)
     state = State(cfg.state_file)
-    library = Library(cfg.files.library_root)
+    libraries = make_libraries(cfg)
     importer = Importer(gw, cfg, state)
 
     if args.command == "check":
@@ -157,28 +191,17 @@ def main(argv=None) -> int:
         except Exception as e:
             ok = False
             log.error("Google-таблица: %s", e)
-        try:
-            library.find("__probe__")
-            log.info("Библиотека макетов %s: доступна", cfg.files.library_root)
-        except OSError as e:
-            ok = False
-            log.error("Библиотека макетов %s: НЕ ДОСТУПНА (%s)", cfg.files.library_root, e.strerror or e)
-        dest = Path(cfg.files.dest_root)
-        try:
-            dest_ok = dest.is_dir()
-        except OSError:
-            dest_ok = False
-        ok &= dest_ok
-        log.log(logging.INFO if dest_ok else logging.ERROR, "Папка печати %s: %s", dest,
-                "доступна" if dest_ok else "НЕ ДОСТУПНА")
+        ok &= check_files(cfg, libraries, log)
         if cfg.wb_enabled:
             try:
-                report_categories("WB", make_wb(cfg).categories(), cfg.rules.wb_categories, log)
+                report_categories("WB", make_wb(cfg).categories(), 
+                                  [c for t in cfg.types if t.enabled for c in t.wb_categories], log)
             except Exception:
                 log.exception("WB: не удалось получить категории")
         if cfg.ozon_enabled:
             try:
-                report_categories("Ozon", make_ozon(cfg).categories(), cfg.rules.ozon_categories, log)
+                report_categories("Ozon", make_ozon(cfg).categories(), 
+                                  [c for t in cfg.types if t.enabled for c in t.ozon_categories], log)
             except Exception:
                 log.exception("Ozon: не удалось получить категории")
         log.info("Проверка завершена: %s", "всё в порядке" if ok else "есть проблемы (см. выше)")
@@ -190,7 +213,7 @@ def main(argv=None) -> int:
         logging.getLogger().addHandler(collector)
         notifier = Notifier(senders, state, cfg.chat_repeat_hours, enabled=not cfg.dry_run)
         try:
-            run_once(cfg, gw, state, library, importer, log)
+            run_once(cfg, gw, state, libraries, importer, log)
         except Exception:
             log.exception("Запуск упал с ошибкой", extra=alert("err:crash"))
         finally:
@@ -201,7 +224,7 @@ def main(argv=None) -> int:
     return 0
 
 
-def run_once(cfg, gw, state, library, importer, log) -> None:
+def run_once(cfg, gw, state, libraries, importer, log) -> None:
     log.info("=== запуск%s ===", " (dry-run)" if cfg.dry_run else "")
     fetched = []
     if cfg.wb_enabled:
@@ -228,13 +251,14 @@ def run_once(cfg, gw, state, library, importer, log) -> None:
     if cfg.dry_run and plan:
         try:
             for j in plan.jobs:
-                found = library.find(j["article"])
-                log.info("[dry-run] %s %s: макет %s", j["id"], j["article"],
+                t = cfg.type(j.get("type", ""))
+                found = libraries[t.key].find(j["article"])
+                log.info("[dry-run] %s %s (%s): макет %s", j["id"], j["article"], t.title,
                          found.main if found else "НЕ НАЙДЕН в библиотеке")
         except OSError as e:
             log.error("Библиотека макетов недоступна: %s", e)
     try:
-        Copier(gw, cfg, state, library).run()
+        Copier(gw, cfg, state, libraries).run()
         copied_ok = True
     except Exception:
         log.exception("Ошибка при копировании макетов", extra=alert("err:copy"))

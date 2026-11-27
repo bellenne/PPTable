@@ -47,3 +47,26 @@ def test_task_xml_is_valid():
     assert root.find(".//t:Exec/t:Arguments", ns).text == 'run --config "C:\\PPTable\\config.toml"'
     assert root.find(".//t:Principal/t:UserId", ns).text == r"PC\user&co"
     assert root.find(".//t:MultipleInstancesPolicy", ns).text == "IgnoreNew"
+
+
+def test_product_types_from_config(tmp_path):
+    p = tmp_path / "config.toml"
+    p.write_text("""[google]
+spreadsheet_id = "X"
+[rules]
+material = "Флизелин"
+[files]
+dest_root = 'D:\печать'
+[type_mesh]
+enabled = false
+[type_painting]
+library_roots = 'D:\картины'
+layout_margin_cm = 10
+""", encoding="utf-8")
+    cfg = load_config(p)
+    w, m, k = (cfg.type(x) for x in ("wallpaper", "mesh", "painting"))
+    # старые [rules]/[files] — это настройки обоев
+    assert w.material == "Флизелин" and w.dest_root == r"D:\печать" and w.product_type == "Обои"
+    assert m.enabled is False and m.article_regex == "^FF-"
+    assert k.library_roots == [r"D:\картины"] and k.layout_margin_cm == 10
+    assert cfg.type("") is w     # задания из старых версий без типа

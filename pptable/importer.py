@@ -75,22 +75,38 @@ class Importer:
         col = self.gw.get([a1(lay.title, f"{lay.key_col}{lay.first_data_row}:{lay.key_col}")])[0]
         return {norm_order_number(v) for v in column_values(col, lay.first_data_row).values()}
 
-    def reject_reason(self, o: Order) -> str | None:
+    def item_type(self, source: str, category: str, article: str):
+        """Тип товара, к которому относится позиция: категория маркетплейса + формат артикула."""
+        cat = category.strip().lower()
+        for t in self.cfg.types:
+            if not t.enabled:
+                continue
+            cats = t.wb_categories if source == "wb" else t.ozon_categories
+            if cat in {c.strip().lower() for c in cats} and t.matches_article(article):
+                return t
+        return None
+
+    def reject_reason(self, o: Order) -> tuple[str, bool] | None:
+        """(причина, обычная ли ситуация) или None, если все позиции подходят.
+
+        Попутно проставляет каждой позиции её тип (it.ptype). «Обычная» — товар не из тех,
+        что ведёт сервис (футболки, пазлы, другие картины): о таких в чат не пишем.
+        """
         if not o.items:
-            return "нет товаров"
-        r = self.cfg.rules
-        allowed = {c.strip().lower() for c in (r.wb_categories if o.source == "wb" else r.ozon_categories)}
+            return "нет товаров", False
         for it in o.items:
             if not it.article:
-                return "нет артикула"
+                return "нет артикула", False
             if not it.category:
-                return f"{it.article}: не удалось определить категорию товара"
-            if it.category.strip().lower() not in allowed:
-                return f"{it.article}: категория «{it.category}» не обои"
+                return f"{it.article}: не удалось определить категорию товара", False
+            t = self.item_type(o.source, it.category, it.article)
+            if t is None:
+                return f"{it.article}: «{it.category}» — этот товар сервис не ведёт", True
             if it.size is None:
-                return f"{it.article}: в артикуле нет размера ШxВ"
+                return f"{it.article}: в артикуле нет размера ШxВ", False
             if it.qty < 1:
-                return f"{it.article}: количество {it.qty}"
+                return f"{it.article}: количество {it.qty}", False
+            it.ptype = t.key
         return None
 
     def select(self, fetched: list[Order]) -> list[Order]:
@@ -100,11 +116,11 @@ class Importer:
             key = norm_order_number(o.number)
             if key in existing or key in seen:
                 continue  # уже в таблице (в т.ч. внесён вручную) — не трогаем
-            reason = self.reject_reason(o)
-            if reason:
+            rejected = self.reject_reason(o)
+            if rejected:
+                reason, normal = rejected
                 if self.state.note_skipped(key, reason):
-                    # товар другой категории — обычная ситуация, в чат не шлём; остальные причины — шлём
-                    normal = " не обои" in reason
+                    # товар, который сервис не ведёт, — обычная ситуация, в чат не шлём; остальные причины — шлём
                     log.warning("Заказ %s (%s) пропущен, внесите вручную при необходимости: %s",
                                 key, o.source, reason, extra={} if normal else alert(f"skip:{key}"))
                 continue
@@ -169,14 +185,15 @@ class Importer:
             return plan
         r = self.cfg.rules
         n_orders = len(orders)
+        # каждый экземпляр — отдельная позиция: 3 шт. одного артикула = позиции 1, 2, 3,
+        # у каждой своя строка в «Составе» и в «Макетах» и свой файл на печать
         n_items = sum(it.qty for o in orders for it in o.items)
-        n_positions = sum(len(o.items) for o in orders)
 
         ro = self.find_block(L.ORDERS, n_orders)
         ri = self.find_block(L.ITEMS, n_items)
-        rm = self.find_block(L.MAKETY, n_positions)
+        rm = self.find_block(L.MAKETY, n_items)
         plan.blocks = {L.ORDERS.title: (ro, ro + n_orders - 1), L.ITEMS.title: (ri, ri + n_items - 1),
-                       L.MAKETY.title: (rm, rm + n_positions - 1)}
+                       L.MAKETY.title: (rm, rm + n_items - 1)}
         today = serial_date(self.today)
         c = plan.cells
         for o in orders:
@@ -186,22 +203,32 @@ class Importer:
             if r.source_mark_column:
                 c.append((T, r.source_mark_column, ro, r.source_mark_value))
             ro += 1
-            for pos, it in enumerate(o.items, start=1):
+            pos = 0
+            for it in o.items:
+                t = self.cfg.type(it.ptype)
                 w, h = it.size
-                for _ in range(it.qty):  # поштучно: строка на каждый экземпляр
+                for _ in range(it.qty):  # поштучно: позиция на каждый экземпляр
+                    pos += 1
                     T = L.ITEMS.title
                     c += [(T, L.ITM_ORDER, ri, o.number), (T, L.ITM_POS, ri, pos),
-                          (T, L.ITM_COMMENT, ri, r.position_comment), (T, L.ITM_ARTICLE, ri, it.article),
-                          (T, L.ITM_TYPE, ri, r.product_type), (T, L.ITM_MATERIAL, ri, r.material),
+                          (T, L.ITM_ARTICLE, ri, it.article),
+                          (T, L.ITM_TYPE, ri, t.product_type), (T, L.ITM_MATERIAL, ri, t.material),
                           (T, L.ITM_WIDTH, ri, w), (T, L.ITM_HEIGHT, ri, h), (T, L.ITM_LAYOUTS, ri, 1)]
+                    if t.position_comment:
+                        c.append((T, L.ITM_COMMENT, ri, t.position_comment))
                     if it.price is not None:
                         c.append((T, L.ITM_PRICE, ri, it.price))
                     ri += 1
-                item_id = f"{norm_order_number(o.number)}-{pos}"   # = формула H «Состава»: F&"-"&G
-                c.append((L.MAKETY.title, L.MK_ID, rm, item_id))
-                plan.jobs.append({"id": item_id, "order": norm_order_number(o.number), "pos": pos,
-                                  "article": it.article})
-                rm += 1
+                    item_id = f"{norm_order_number(o.number)}-{pos}"   # = формула H «Состава»: F&"-"&G
+                    T = L.MAKETY.title
+                    c.append((T, L.MK_ID, rm, item_id))
+                    if t.layout_margin_cm is not None:
+                        # для картин размер макета таблица не считает — дизайнеры вписывают его вручную
+                        # (изделие + припуск: 70x110 -> 83x123); делаем так же
+                        c += [(T, L.MK_WIDTH, rm, w + t.layout_margin_cm), (T, L.MK_HEIGHT, rm, h + t.layout_margin_cm)]
+                    plan.jobs.append({"id": item_id, "order": norm_order_number(o.number), "pos": pos,
+                                      "article": it.article, "type": t.key})
+                    rm += 1
         return plan
 
     def apply(self, plan: Plan) -> None:
@@ -228,7 +255,7 @@ class Importer:
                 if o.source == "ozon":
                     # «Собрать» — когда скопированы макеты всех позиций (см. Shipper)
                     self.state.ship[norm_order_number(o.number)] = {
-                        "positions": len(o.items), "done": [], "created": time.time(), "attempts": 0}
+                        "positions": sum(it.qty for it in o.items), "done": [], "created": time.time(), "attempts": 0}
         self.state.save()
         log.info("Записано заказов: %d (%s)", len(plan.orders),
                  ", ".join(f"{k}: {s}-{e}" for k, (s, e) in plan.blocks.items()))
@@ -254,11 +281,17 @@ class Copier:
     если файла ещё нет в библиотеке, попытки повторяются retry_hours часов.
     """
 
-    def __init__(self, gw: SheetGateway, cfg: Config, state: State, library: Library,
+    def __init__(self, gw: SheetGateway, cfg: Config, state: State, libraries: "dict[str, Library] | Library",
                  today: dt.date | None = None, now: float | None = None):
-        self.gw, self.cfg, self.state, self.lib = gw, cfg, state, library
+        """libraries: {тип товара: Library}; одна Library — для всех типов (удобно в тестах)."""
+        self.gw, self.cfg, self.state, self.libraries = gw, cfg, state, libraries
         self.today = today or dt.date.today()
         self.now = now
+
+    def _lib(self, type_key: str) -> Library:
+        if isinstance(self.libraries, dict):
+            return self.libraries[self.cfg.type(type_key).key]
+        return self.libraries
 
     def _ship_progress(self, job: dict, copied: bool, reason: str = "") -> None:
         entry = self.state.ship.get(job["order"])
@@ -298,7 +331,7 @@ class Copier:
             return
         now = self.now or time.time()
         f = self.cfg.files
-        dest = Path(f.dest_root) / self.today.strftime(f.date_folder_format)
+        day = self.today.strftime(f.date_folder_format)
         info = self._locate()
         lay = L.MAKETY
         cells, keep = [], []
@@ -314,12 +347,14 @@ class Copier:
                     continue
                 if not name:
                     raise _Retry(f"«Название макета» в строке {row} пустое")
-                files = self.lib.find(job["article"])
+                t = self.cfg.type(job.get("type", ""))
+                files = self._lib(t.key).find(job["article"])
                 if files is None:
                     raise _Retry(f"макет {job['article']} не найден в библиотеке")
+                dest = Path(t.dest_root) / day
                 main_dst = dest / (safe_filename(name) + files.main.suffix.lower())
                 mini_dst = None
-                if f.copy_miniature and files.miniature is not None:
+                if t.copy_miniature and files.miniature is not None:
                     mini_dst = dest / (safe_filename(f"{job['order']} поз {job['pos']}")
                                        + files.miniature.suffix.lower())
                 if self.cfg.dry_run:
@@ -331,7 +366,7 @@ class Copier:
                 copy_file(files.main, main_dst)
                 if mini_dst:
                     copy_file(files.miniature, mini_dst)
-                elif f.copy_miniature:
+                elif t.copy_miniature:
                     log.warning("%s: в папке %s нет миниатюры", job["id"], files.main.parent,
                                 extra=alert(f"mini:{job['id']}"))
                 if f.mark_ready_for_rip and ready is not True:

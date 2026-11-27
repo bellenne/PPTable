@@ -11,6 +11,7 @@ class OrderItem:
     qty: int
     price: float | None = None
     category: str = ""    # предмет WB / тип товара Ozon
+    ptype: str = ""       # тип товара в сервисе (wallpaper / mesh / painting) — ставит Importer
 
     @property
     def size(self) -> tuple[int, int] | None:

@@ -23,24 +23,56 @@ statuses = ["awaiting_packaging"]  # «Ожидают сборки»
 auto_ship = false
 
 [rules]
-# Какие категории считать обоями. Список категорий ваших товаров: python -m pptable check
-wb_categories = ["Фотообои"]       # предмет карточки WB
-ozon_categories = ["Фотообои"]     # тип товара Ozon
-product_type = "Обои"              # «Вид товара»
-material = "Песок"
-position_comment = "М"             # миниатюра обязательна
 direction = "Маркетплейсы"
 urgent = true                      # «Ускоренный»
 source_mark_column = "S"           # в «Заказах» ставить пометку; "" — не ставить
 source_mark_value = "авто"
 
 [files]
-library_root = '\\192.168.2.99\макеты на печать\WB_FBS\ОБОИ (НОВЫЕ МАКЕТЫ)'
-dest_root = '\\192.168.2.99\макеты на печать\ПЕСОК'
 date_folder_format = "%d.%m"       # подпапка дня, как сейчас: ПЕСОК\11.11
-copy_miniature = true              # миниатюра копируется как «<заказ> поз N.jpg»
 mark_ready_for_rip = true          # после копирования: «Готов к RIP» + дата готовности макета
 retry_hours = 24                   # сколько ждать появления макета в библиотеке
+
+# Типы товаров. Позиция относится к типу, если категория маркетплейса в списке И артикул подходит
+# под article_regex. Список категорий ваших товаров: python -m pptable check
+# Любую строку можно убрать — тогда берётся значение по умолчанию (как здесь).
+[type_wallpaper]
+enabled = true
+wb_categories = ["Фотообои"]       # предмет карточки WB
+ozon_categories = ["Фотообои"]     # тип товара Ozon
+article_regex = ""                 # "" — любой артикул с размером ШxВ
+product_type = "Обои"              # «Вид товара»
+material = "Песок"
+position_comment = "М"             # миниатюра обязательна
+library_roots = ['\\192.168.2.99\макеты на печать\WB_FBS\ОБОИ (НОВЫЕ МАКЕТЫ)']
+library_recursive = false          # структура <размер>\<артикул>\
+dest_root = '\\192.168.2.99\макеты на печать\ПЕСОК'
+copy_miniature = true              # миниатюра копируется как «<заказ> поз N.jpg»
+
+[type_mesh]
+enabled = true
+wb_categories = ["Фотосетки для декора"]
+ozon_categories = ["Фотосетка"]
+article_regex = "^FF-"
+product_type = "Фотосетка"
+material = "Баннерная Сетка"
+library_roots = ['\\192.168.2.99\макеты на печать\WB_FBS']
+library_recursive = true           # искать во вложенных папках (до 4 уровней)
+dest_root = '\\192.168.2.99\макеты на печать\БАННЕРНАЯ СЕТКА'
+copy_miniature = false
+
+[type_painting]
+enabled = true
+wb_categories = ["Картины"]
+ozon_categories = ["Картина"]
+article_regex = "^КРТ-"
+product_type = "3D Модульные картины"
+material = "Баннер литой"
+layout_margin_cm = 13              # размер макета в «Макетах» E/F = изделие + 13 см (70x110 -> 83x123)
+library_roots = ['\\192.168.2.99\макеты на печать\WB_FBS']
+library_recursive = true
+dest_root = '\\192.168.2.99\макеты на печать\Баннер литой'
+copy_miniature = false
 
 [run]
 dry_run = true                     # пока true — только лог, без записи и копирования
