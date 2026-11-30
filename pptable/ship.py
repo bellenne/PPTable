@@ -6,7 +6,8 @@
   * прямо перед сборкой перечитываем отправление: если оно уже не «Ожидает сборки»
     (собрали вручную, отменили) — ничего не делаем;
   * если Ozon требует данные для сборки (маркировка, ГТД, страна, вес…) — не собираем, отдаём людям;
-  * сборка — одной коробкой со всеми товарами (как кнопка «Собрать» в личном кабинете).
+  * сборка — поштучно: каждый экземпляр в своей коробке (7 шт. обоев = 7 грузомест/отправлений),
+    как позиции в таблице — у каждого экземпляра свой макет и своя этикетка.
 """
 from __future__ import annotations
 
@@ -86,14 +87,14 @@ class Shipper:
                             extra=alert(f"ship-req:{number}"))
                 self._drop(number)
                 return
-            products = [{"product_id": int(p["sku"]), "quantity": int(p["quantity"])}
-                        for p in posting.get("products", [])]
-            if not products:
+            packages = [[{"product_id": int(p["sku"]), "quantity": 1}]
+                        for p in posting.get("products", []) for _ in range(int(p["quantity"]))]
+            if not packages:
                 raise ApiError(400, "в отправлении нет товаров")
             if self.dry_run:
-                log.info("[dry-run] Ozon %s: собрал бы %s", number, products)
+                log.info("[dry-run] Ozon %s: собрал бы поштучно, коробок: %d — %s", number, len(packages), packages)
                 return
-            result = self.client.ship(number, products)
+            result = self.client.ship(number, packages)
             log.info("Ozon %s собран -> «Ожидает отгрузки»%s", number,
                      f" (отправления: {', '.join(result)})" if result and result != [number] else "")
             self._drop(number)

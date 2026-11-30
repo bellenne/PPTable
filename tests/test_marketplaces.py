@@ -110,3 +110,18 @@ def test_request_retries_on_broken_connection(monkeypatch):
     monkeypatch.setattr(mp.time, "sleep", lambda s: None)
     assert mp._request("POST", "https://x") == {"ok": 1}
     assert len(attempts) == 3
+
+
+def test_ozon_ship_sends_one_package_per_box(monkeypatch):
+    sent = {}
+
+    def fake(method, url, **kw):
+        sent.update(url=url, body=kw["json"])
+        return {"result": ["1-1-1-1", "1-1-1-2"]}
+
+    monkeypatch.setattr(mp, "_request", fake)
+    oz = mp.OzonClient("id", "key", "OZON", ["awaiting_packaging"])
+    box = [{"product_id": 111, "quantity": 1}]
+    assert oz.ship("1-1-1", [box, box]) == ["1-1-1-1", "1-1-1-2"]
+    assert sent["url"].endswith("/v4/posting/fbs/ship")
+    assert sent["body"]["packages"] == [{"products": box}, {"products": box}]

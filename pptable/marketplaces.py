@@ -238,15 +238,16 @@ class OzonClient:
                        json={"posting_number": posting_number, "with": {}})
         return res.get("result", res)
 
-    def ship(self, posting_number: str, products: list[dict]) -> list[str]:
-        """«Собрать»: всё отправление одной коробкой -> статус «Ожидает отгрузки».
+    def ship(self, posting_number: str, packages: list[list[dict]]) -> list[str]:
+        """«Собрать» -> статус «Ожидает отгрузки».
 
-        products: [{"product_id": <SKU Ozon>, "quantity": n}]. Возвращает номера отправлений после сборки.
+        packages: коробки, в каждой [{"product_id": <SKU Ozon>, "quantity": n}]. Несколько коробок —
+        Ozon делит отправление на несколько (у каждого своя этикетка). Возвращает номера отправлений.
         """
         # без автоповторов: при сбое следующий запуск сначала перепроверит статус и не соберёт дважды
         res = _request("POST", f"{self.URL}/v4/posting/fbs/ship", headers=self.h, retries=1, json={
             "posting_number": posting_number,
-            "packages": [{"products": products}],
+            "packages": [{"products": products} for products in packages],
             "with": {"additional_data": False},
         })
         return [str(x) for x in res.get("result", [])]

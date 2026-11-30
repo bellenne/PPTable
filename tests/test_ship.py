@@ -22,10 +22,10 @@ class FakeOzon:
     def get_posting(self, number):
         return self.postings[number]
 
-    def ship(self, number, products):
+    def ship(self, number, packages):
         if self.fail:
             raise self.fail
-        self.shipped.append((number, products))
+        self.shipped.append((number, packages))
         self.postings[number]["status"] = "awaiting_deliver"
         return [number]
 
@@ -62,8 +62,20 @@ def test_ship_after_all_positions_copied(tmp_path):
     fs.set(M, "H", 4, "name 2")
     Copier(fs, cfg, st, lib, today=TODAY).run()
     Shipper(st, oz, dry_run=False).run()
-    assert oz.shipped == [(num, [{"product_id": 3645222662, "quantity": 1}])]
+    assert oz.shipped == [(num, [[{"product_id": 3645222662, "quantity": 1}]])]
     assert st.ship == {}
+
+
+def test_ship_splits_pieces_into_separate_packages(tmp_path):
+    st = State(tmp_path / "s.json")
+    st.ship["1-1-1"] = {"positions": 9, "done": list(range(1, 10)), "created": 0, "attempts": 0}
+    p = posting()
+    p["products"] = [{"sku": 111, "quantity": 7, "offer_id": "FFO-093_400x270"},
+                     {"sku": 222, "quantity": 2, "offer_id": "ZN-03_200x270"}]
+    oz = FakeOzon({"1-1-1": p})
+    Shipper(st, oz, dry_run=False).run()
+    assert oz.shipped == [("1-1-1", [[{"product_id": 111, "quantity": 1}]] * 7
+                                    + [[{"product_id": 222, "quantity": 1}]] * 2)]
 
 
 def test_not_shipped_if_already_assembled_manually(tmp_path):
