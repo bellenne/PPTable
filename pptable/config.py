@@ -127,6 +127,10 @@ class Config:
     chat_repeat_hours: float = 1
     vk_token: str = ""
     vk_peers: list = field(default_factory=list)
+    notify_channel: str = "vk"           # "vk" | "mattermost" | "none"
+    mattermost_webhook: str = ""
+    mattermost_channel: str = ""
+    mattermost_username: str = ""
     types: list[ProductType] = field(default_factory=list)
 
     def __post_init__(self):
@@ -174,5 +178,9 @@ def load_config(path: str | Path) -> Config:
         chat_repeat_hours=nt.get("repeat_hours", 1),
         vk_token=nt.get("vk_token", ""),
         vk_peers=nt.get("vk_peers", []),
+        notify_channel=str(nt.get("channel", "vk")).strip().lower(),
+        mattermost_webhook=nt.get("mattermost_webhook", ""),
+        mattermost_channel=nt.get("mattermost_channel", ""),
+        mattermost_username=nt.get("mattermost_username", ""),
         types=build_types(c, rules, files),
     )

@@ -1,4 +1,5 @@
-"""Уведомления «когда что-то случилось»: VK-бот сообщества и/или Google Chat.
+"""Уведомления «когда что-то случилось»: VK-бот сообщества или Mattermost (переключатель channel),
+плюс, по желанию, Google Chat.
 
 Код помечает важные записи лога ключом:  log.error(..., extra=alert("err:wb"))
 Обработчик собирает их за запуск, в конце уходит ОДНО сообщение в чат.
@@ -69,6 +70,34 @@ class GoogleChatSender:
             return False
         if r.status_code >= 400:
             log.error("Google Chat ответил %s: %s", r.status_code, r.text[:300])
+            return False
+        return True
+
+
+class MattermostSender:
+    """Входящий вебхук Mattermost: POST {"text": …} на адрес вида https://<сервер>/hooks/<ключ>.
+
+    channel/username — необязательно: переопределить канал и имя отправителя (если сервер это разрешает).
+    """
+    name = "Mattermost"
+
+    def __init__(self, webhook: str, channel: str = "", username: str = ""):
+        self.webhook, self.channel, self.username = webhook.strip(), channel.strip(), username.strip()
+
+    def send(self, text: str) -> bool:
+        payload = {"text": text}
+        if self.channel:
+            payload["channel"] = self.channel
+        if self.username:
+            payload["username"] = self.username
+        try:
+            r = requests.post(self.webhook, json=payload, timeout=20)
+        except requests.RequestException as e:
+            log.error("Mattermost: не удалось отправить уведомление: %s", e)
+            return False
+        if r.status_code >= 400:
+            hint = " (вебхук не найден — проверьте адрес)" if r.status_code in (400, 404) else ""
+            log.error("Mattermost ответил %s: %s%s", r.status_code, r.text[:300], hint)
             return False
         return True
 
@@ -167,10 +196,18 @@ def vk_conversations(token: str) -> list[tuple[int, str]]:
     return out
 
 
-def make_senders(chat_webhook: str = "", vk_token: str = "", vk_peers=()) -> list:
+CHANNELS = ("vk", "mattermost", "none")
+
+
+def make_senders(chat_webhook: str = "", vk_token: str = "", vk_peers=(), channel: str = "vk",
+                 mattermost_webhook: str = "", mattermost_channel: str = "", mattermost_username: str = "") -> list:
+    """channel — куда слать: "vk", "mattermost" или "none". Google Chat — дополнительно, если задан."""
     senders = []
-    if vk_token and vk_peers:
+    channel = (channel or "vk").strip().lower()
+    if channel == "vk" and vk_token and vk_peers:
         senders.append(VkSender(vk_token, list(vk_peers)))
+    elif channel == "mattermost" and mattermost_webhook:
+        senders.append(MattermostSender(mattermost_webhook, mattermost_channel, mattermost_username))
     if chat_webhook:
         senders.append(GoogleChatSender(chat_webhook))
     return senders

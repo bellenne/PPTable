@@ -155,11 +155,13 @@ def main(argv=None) -> int:
     setup_logging(cfg.log_file)
     log = logging.getLogger("pptable")
 
-    senders = make_senders(cfg.chat_webhook, cfg.vk_token, cfg.vk_peers)
+    senders = make_senders(cfg.chat_webhook, cfg.vk_token, cfg.vk_peers, cfg.notify_channel,
+                           cfg.mattermost_webhook, cfg.mattermost_channel, cfg.mattermost_username)
 
     if args.command == "notify-test":
         if not senders:
-            log.error("Уведомления не настроены: заполните vk_token и vk_peers (или chat_webhook) в [notify]")
+            log.error("Уведомления не настроены: в [notify] выберите channel = \"vk\" (vk_token, vk_peers) "
+                      "или channel = \"mattermost\" (mattermost_webhook)")
             return 1
         ok = Notifier(senders, State(cfg.state_file)).send("PPTable\n\n✅ Тестовое сообщение: уведомления настроены")
         log.info("Тестовое сообщение %s (%s)", "отправлено" if ok else "НЕ отправлено",

@@ -37,7 +37,8 @@ DEFAULTS: dict[str, dict] = {
               "copy_miniature": True, "mark_ready_for_rip": True, "retry_hours": 24},
     "run": {"dry_run": True, "interval_minutes": 10, "state_file": "state.json", "log_file": "logs/pptable.log",
             "cache_dir": "cache", "formula_buffer_rows": 1000},
-    "notify": {"vk_token": "", "vk_peers": [], "chat_webhook": "", "repeat_hours": 1},
+    "notify": {"channel": "vk", "vk_token": "", "vk_peers": [], "mattermost_webhook": "",
+               "mattermost_channel": "", "mattermost_username": "PPTable", "chat_webhook": "", "repeat_hours": 1},
 }
 
 
@@ -169,6 +170,12 @@ def check_vk(token: str) -> tuple[bool, str]:
         return False, str(e)[:300]
 
 
+def check_mattermost_url(url: str) -> tuple[bool, str]:
+    if not re.fullmatch(r"https?://[^/\s]+(/\S*)?/hooks/[A-Za-z0-9]+/?", url.strip()):
+        return False, "ожидается адрес вида https://<сервер>/hooks/<ключ> (Интеграции → Входящие вебхуки)"
+    return True, "адрес похож на входящий вебхук — проверьте тестовым уведомлением"
+
+
 def check_dir(path: str) -> tuple[bool, str]:
     try:
         return (True, "папка доступна") if Path(path).is_dir() else (False, "папка не найдена или нет доступа")
@@ -282,8 +289,21 @@ def wizard(cfg_path: Path) -> None:
             if report(check_dir(files[key])) or not ask_yes("Ввести заново?", True):
                 break
 
-    say("\n=== 5/6. Уведомления (VK-бот сообщества) ===")
-    if ask_yes("Присылать уведомления в VK, когда что-то случилось?", bool(nt.get("vk_token"))):
+    say("\n=== 5/6. Уведомления ===")
+    configured = nt.get("vk_token") or nt.get("mattermost_webhook")
+    cur = {"vk": 1, "mattermost": 2}.get(nt.get("channel", "vk"), 0) if configured else 0
+    say("   1 — VK (бот сообщества)\n   2 — Mattermost (входящий вебхук)\n   0 — не присылать")
+    choice = ask_int("Куда присылать уведомления, когда что-то случилось", cur, 0, 2)
+    nt["channel"] = {1: "vk", 2: "mattermost", 0: "none"}[choice]
+    if choice == 2:
+        while True:
+            nt["mattermost_webhook"] = ask_secret("Адрес входящего вебхука Mattermost (https://…/hooks/…)",
+                                                  nt.get("mattermost_webhook", ""))
+            if report(check_mattermost_url(nt["mattermost_webhook"])) or not ask_yes("Ввести заново?", True):
+                break
+        nt["mattermost_channel"] = ask("Канал (Enter — канал из настроек вебхука)",
+                                       nt.get("mattermost_channel", ""))
+    if choice == 1:
         while True:
             nt["vk_token"] = ask_secret("Ключ доступа сообщества (право «Сообщения сообщества»)",
                                         nt.get("vk_token", ""))
@@ -294,8 +314,6 @@ def wizard(cfg_path: Path) -> None:
         nt["vk_peers"] = [int(p) if re.fullmatch(r"-?\d+", p) else p
                           for p in (x.strip() for x in peers.split(",")) if p]
         say("     Каждый получатель должен один раз написать сообществу (ссылка vk.com/im?sel=-<номер сообщества>).")
-    else:
-        nt["vk_token"], nt["vk_peers"] = "", []
 
     say("\n=== 6/6. Режим и расписание ===")
     run["interval_minutes"] = ask_int("Как часто запускаться, минут", int(run.get("interval_minutes", 10)), 2, 120)
@@ -355,7 +373,7 @@ def menu(cfg_path: Path) -> None:
  1  Изменить настройки
  2  Проверка (таблица, папки, категории товаров)
  3  Пробный прогон (покажет, что сделал бы)
- 4  Тестовое уведомление в VK
+ 4  Тестовое уведомление (VK / Mattermost)
  5  Переключить режим: тестовый / боевой
  6  Поставить / обновить задачу в планировщике
  7  Запустить задачу сейчас
@@ -406,7 +424,7 @@ def interactive(cfg_path: Path | None = None) -> int:
             say("Первый запуск: ответьте на вопросы. В квадратных скобках — значение по умолчанию (Enter).")
             wizard(cfg_path)
             run_cmd(cfg_path, "check")
-            if load_raw(cfg_path)["notify"].get("vk_token") and ask_yes("Отправить тестовое уведомление в VK?"):
+            if load_raw(cfg_path)["notify"].get("channel", "vk") != "none" and ask_yes("Отправить тестовое уведомление?"):
                 run_cmd(cfg_path, "notify-test")
             if ask_yes("Поставить задачу в Планировщик задач (автозапуск)?", True):
                 schedule(cfg_path)

@@ -168,3 +168,39 @@ def test_make_senders():
     assert make_senders() == []
     assert [s.name for s in make_senders("https://hook", "T", ["x"])] == ["VK", "Google Chat"]
     assert [s.name for s in make_senders(vk_token="T")] == []   # без получателей VK не включаем
+
+
+def test_channel_switch_picks_one_sender():
+    from pptable.notify import MattermostSender
+    kw = dict(vk_token="T", vk_peers=[1], mattermost_webhook="https://mm.example/hooks/abc")
+    assert [s.name for s in make_senders(channel="vk", **kw)] == ["VK"]
+    assert [s.name for s in make_senders(channel="mattermost", **kw)] == ["Mattermost"]
+    assert make_senders(channel="none", **kw) == []
+    assert make_senders(channel="mattermost", vk_token="T", vk_peers=[1]) == []   # вебхук не задан
+    assert isinstance(make_senders(channel="Mattermost", **kw)[0], MattermostSender)
+
+
+def test_mattermost_posts_text_to_webhook(monkeypatch, caplog):
+    from pptable.notify import MattermostSender
+    sent = []
+
+    class R:
+        def __init__(self, code, text="ok"):
+            self.status_code, self.text = code, text
+
+    codes = [200, 404]
+    monkeypatch.setattr(notify.requests, "post",
+                        lambda url, json, timeout: (sent.append((url, json)), R(codes.pop(0)))[1])
+    s = MattermostSender(" https://mm.example/hooks/abc ", channel="pptable", username="PPTable")
+    assert s.send("привет")
+    assert sent == [("https://mm.example/hooks/abc", {"text": "привет", "channel": "pptable", "username": "PPTable"})]
+    with caplog.at_level(logging.ERROR):
+        assert not s.send("x")
+    assert "вебхук не найден" in caplog.text
+
+
+def test_mattermost_url_check():
+    from pptable.setup_wizard import check_mattermost_url
+    assert check_mattermost_url("https://chat.example.ru/hooks/xq9wz4abc123")[0]
+    assert check_mattermost_url("https://chat.example.ru/mm/hooks/xq9wz4abc123/")[0]
+    assert not check_mattermost_url("https://chat.example.ru/channels/town-square")[0]

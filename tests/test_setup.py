@@ -70,3 +70,15 @@ layout_margin_cm = 10
     assert m.enabled is False and m.article_regex == "^FF-"
     assert k.library_roots == [r"D:\картины"] and k.layout_margin_cm == 10
     assert cfg.type("") is w     # задания из старых версий без типа
+
+
+def test_notify_channel_in_config(tmp_path):
+    p = tmp_path / "config.toml"
+    p.write_text('[google]\nspreadsheet_id = "X"\n', encoding="utf-8")
+    assert load_config(p).notify_channel == "vk"          # старые конфиги — как раньше, VK
+    p.write_text('[google]\nspreadsheet_id = "X"\n[notify]\nchannel = "Mattermost"\n'
+                 'mattermost_webhook = "https://mm/hooks/a"\n', encoding="utf-8")
+    cfg = load_config(p)
+    assert cfg.notify_channel == "mattermost" and cfg.mattermost_webhook == "https://mm/hooks/a"
+    data = sw.load_raw(p)
+    assert data["notify"]["channel"] == "Mattermost" and data["notify"]["mattermost_username"] == "PPTable"
