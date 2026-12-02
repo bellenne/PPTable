@@ -96,7 +96,14 @@ def test_disabled_notifier_does_not_send(tmp_path):
 def test_long_message_truncated(tmp_path):
     n = Notifier([FakeSender()], State(tmp_path / "s.json"))
     text = n.build([(f"skip:{i}", None, "x" * 200) for i in range(100)], now=1.0)
-    assert len(text) < 4096 and "logs/pptable.log" in text
+    assert len(text) <= notify.MAX_LEN + 100 and "logs/pptable.log" in text
+
+
+def test_vk_long_message_split_by_lines():
+    lines = [f"https://x/{i}?" + "a" * 900 for i in range(10)]
+    parts = notify.split_text("\n".join(lines), notify.VK_PART)
+    assert all(len(p) <= notify.VK_PART for p in parts) and len(parts) == 3
+    assert "\n".join(parts).split("\n") == lines           # ссылки не разорваны
 
 
 # ---------- VK ----------

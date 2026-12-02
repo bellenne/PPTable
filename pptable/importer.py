@@ -50,9 +50,11 @@ class Plan:
 
 
 class Importer:
-    def __init__(self, gw: SheetGateway, cfg: Config, state: State, today: dt.date | None = None):
+    def __init__(self, gw: SheetGateway, cfg: Config, state: State, today: dt.date | None = None, stock=None):
+        """stock: sgp.Stock — сначала берём со склада готовой продукции, остальное в производство."""
         self.gw, self.cfg, self.state = gw, cfg, state
         self.today = today or dt.date.today()
+        self.stock = stock
 
     # ---------- проверки ----------
     def check_headers(self) -> None:
@@ -263,6 +265,8 @@ class Importer:
     def run(self, fetched: list[Order]) -> Plan:
         self.check_headers()
         orders = self.select(fetched)
+        if self.stock is not None and orders:
+            orders = self.stock.apply(orders)
         log.info("Новых заказов к записи: %d", len(orders))
         plan = self.build_plan(orders)
         self.apply(plan)

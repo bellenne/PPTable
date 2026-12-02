@@ -22,6 +22,7 @@ from .importer import Copier, Importer, LayoutError, RowsTakenError
 from .library import Library
 from .marketplaces import OzonClient, WildberriesClient
 from .notify import AlertCollector, Notifier, alert, make_senders, vk_conversations
+from .sgp import SgpClient, SgpError, Stock
 from .ship import Shipper
 from .state import State
 
@@ -182,7 +183,10 @@ def main(argv=None) -> int:
     gw = GoogleSheets(cfg.credentials_file, cfg.spreadsheet_id)
     state = State(cfg.state_file)
     libraries = make_libraries(cfg)
-    importer = Importer(gw, cfg, state)
+    sgp_client = SgpClient(cfg.sgp.base_url) if cfg.sgp.enabled else None
+    stock = Stock(sgp_client, state, cfg.sgp.reason, cfg.rules.direction, cfg.dry_run,
+                  cfg.sgp.wait_minutes) if sgp_client else None
+    importer = Importer(gw, cfg, state, stock=stock)
 
     if args.command == "check":
         ok = True
@@ -194,6 +198,15 @@ def main(argv=None) -> int:
             ok = False
             log.error("Google-таблица: %s", e)
         ok &= check_files(cfg, libraries, log)
+        if sgp_client:
+            try:
+                sgp_client.search("__probe__")
+                log.info("Склад готовой продукции %s: доступен", cfg.sgp.base_url)
+            except SgpError as e:
+                ok = False
+                log.error("Склад готовой продукции %s: НЕ ДОСТУПЕН (%s)", cfg.sgp.base_url, e)
+        else:
+            log.info("Проверка склада готовой продукции выключена ([sgp] enabled = false)")
         if cfg.wb_enabled:
             try:
                 report_categories("WB", make_wb(cfg).categories(), 

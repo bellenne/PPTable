@@ -37,6 +37,8 @@ DEFAULTS: dict[str, dict] = {
               "copy_miniature": True, "mark_ready_for_rip": True, "retry_hours": 24},
     "run": {"dry_run": True, "interval_minutes": 10, "state_file": "state.json", "log_file": "logs/pptable.log",
             "cache_dir": "cache", "formula_buffer_rows": 1000},
+    "sgp": {"enabled": True, "base_url": "https://customcraft-mes.ru", "reason": "Заказ маркетплейса FBS",
+            "wait_minutes": 60},
     "notify": {"channel": "vk", "vk_token": "", "vk_peers": [], "mattermost_webhook": "",
                "mattermost_channel": "", "mattermost_username": "PPTable", "chat_webhook": "", "repeat_hours": 1},
 }
@@ -316,6 +318,9 @@ def wizard(cfg_path: Path) -> None:
         say("     Каждый получатель должен один раз написать сообществу (ссылка vk.com/im?sel=-<номер сообщества>).")
 
     say("\n=== 6/6. Режим и расписание ===")
+    sgp = data["sgp"]
+    sgp["enabled"] = ask_yes("Сначала искать товар на складе готовой продукции (СГП) и списывать оттуда, "
+                             "а в производство — только чего нет?", bool(sgp.get("enabled", True)))
     run["interval_minutes"] = ask_int("Как часто запускаться, минут", int(run.get("interval_minutes", 10)), 2, 120)
     say("Режим работы:\n  1 — тестовый: только пишет в лог, что сделал бы (ничего не записывает, не копирует, "
         "не собирает)\n  2 — боевой")

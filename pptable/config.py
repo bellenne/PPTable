@@ -34,6 +34,15 @@ class Files:
 
 
 @dataclass
+class Sgp:
+    """Склад готовой продукции: перед записью в таблицу ищем товар на складе."""
+    enabled: bool = True
+    base_url: str = "https://customcraft-mes.ru"
+    reason: str = "Заказ маркетплейса FBS"   # причина списания в истории СГП
+    wait_minutes: float = 60                # СГП недоступен: столько ждём, потом пишем в производство
+
+
+@dataclass
 class ProductType:
     """Тип товара: как его узнать в заказе, как заполнить таблицу и откуда/куда копировать макет."""
     key: str
@@ -132,6 +141,7 @@ class Config:
     mattermost_channel: str = ""
     mattermost_username: str = ""
     types: list[ProductType] = field(default_factory=list)
+    sgp: Sgp = field(default_factory=lambda: Sgp(enabled=False))   # в тестах по умолчанию выключен
 
     def __post_init__(self):
         if not self.types:   # Config, собранный напрямую (тесты), — типы по умолчанию + старые [rules]/[files]
@@ -183,4 +193,5 @@ def load_config(path: str | Path) -> Config:
         mattermost_channel=nt.get("mattermost_channel", ""),
         mattermost_username=nt.get("mattermost_username", ""),
         types=build_types(c, rules, files),
+        sgp=Sgp(**{k: v for k, v in c.get("sgp", {}).items() if k in Sgp.__dataclass_fields__}),
     )

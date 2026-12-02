@@ -82,3 +82,13 @@ def test_notify_channel_in_config(tmp_path):
     assert cfg.notify_channel == "mattermost" and cfg.mattermost_webhook == "https://mm/hooks/a"
     data = sw.load_raw(p)
     assert data["notify"]["channel"] == "Mattermost" and data["notify"]["mattermost_username"] == "PPTable"
+
+
+def test_sgp_settings(tmp_path):
+    p = tmp_path / "config.toml"
+    p.write_text('[google]\nspreadsheet_id = "X"\n', encoding="utf-8")
+    cfg = load_config(p)
+    assert cfg.sgp.enabled and cfg.sgp.base_url == "https://customcraft-mes.ru" and cfg.sgp.wait_minutes == 60
+    p.write_text('[google]\nspreadsheet_id = "X"\n[sgp]\nenabled = false\n', encoding="utf-8")
+    assert load_config(p).sgp.enabled is False
+    assert sw.load_raw(p)["sgp"]["base_url"] == "https://customcraft-mes.ru"

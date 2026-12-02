@@ -31,7 +31,8 @@ ERROR_LABELS = {
     "err:crash": "запуск сервиса",
     "err:ship": "автосборка отправлений Ozon",
 }
-MAX_LEN = 3800  # лимит сообщения: VK и Google Chat ~4096 символов
+MAX_LEN = 15000  # общий предел сообщения; VK режется на части по VK_PART (лимит VK ~4096)
+VK_PART = 3800
 VK_API = "https://api.vk.com/method"
 VK_VERSION = "5.199"
 
@@ -157,6 +158,10 @@ class VkSender:
         return self._ids
 
     def send(self, text: str) -> bool:
+        parts = split_text(text, VK_PART)
+        return all([self._send(p) for p in parts])
+
+    def _send(self, text: str) -> bool:
         try:
             ids = self.peer_ids()
             res = vk_call(self.token, "messages.send", peer_ids=",".join(map(str, ids)),
@@ -175,6 +180,26 @@ class VkSender:
             else:
                 ok += 1
         return ok > 0
+
+
+def split_text(text: str, limit: int) -> list[str]:
+    """Режет длинное сообщение по строкам (ссылки не разрываются, если короче limit)."""
+    parts, cur = [], ""
+    for line in text.split("\n"):
+        while len(line) > limit:
+            if cur:
+                parts.append(cur)
+                cur = ""
+            parts.append(line[:limit])
+            line = line[limit:]
+        if cur and len(cur) + 1 + len(line) > limit:
+            parts.append(cur)
+            cur = line
+        else:
+            cur = f"{cur}\n{line}" if cur else line
+    if cur:
+        parts.append(cur)
+    return parts or [""]
 
 
 def vk_conversations(token: str) -> list[tuple[int, str]]:
@@ -233,7 +258,7 @@ class Notifier:
                 if period is None or now - last < period * 3600:
                     continue  # уже сообщали
             self.state.alerts[key] = now
-            problems.append(("🔴 " if is_error else "⚠️ ") + text)
+            problems.append(("🔴 " if is_error else "📦 " if key.startswith("sgp:") else "⚠️ ") + text)
         recovered = [k for k in self.state.active_errors if k not in seen_errors]
         self.state.active_errors = sorted(seen_errors)
         lines = list(problems)
